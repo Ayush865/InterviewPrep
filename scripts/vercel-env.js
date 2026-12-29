@@ -21,7 +21,8 @@ function vercelApi(team, path, method, body) {
 
 /** Update the variables that exist and create the ones that don't. */
 function saveToVercel(project, team, values) {
-  const { env } = vercelApi(team, `/v9/projects/${project}`);
+  // A new project has no env list at all
+  const { env = [] } = vercelApi(team, `/v9/projects/${project}`);
   for (const [key, value] of Object.entries(values)) {
     const existing = env.find((item) => item.key === key);
     if (existing) {
