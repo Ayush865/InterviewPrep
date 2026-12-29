@@ -36,9 +36,14 @@ export async function POST(request: Request) {
 
     return Response.json(result);
   } catch (error: any) {
-    logger.error("[Billing] Error creating checkout:", error);
+    // Razorpay rejects with { statusCode, error: { description } }, not an Error
+    const reason = error.message || error.error?.description;
+    logger.error("[Billing] Error creating checkout:", {
+      reason,
+      statusCode: error.statusCode,
+    });
     return Response.json(
-      { error: error.message || "Failed to start checkout" },
+      { error: reason || "Failed to start checkout" },
       { status: 500 }
     );
   }

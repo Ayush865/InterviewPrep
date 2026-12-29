@@ -10,7 +10,7 @@
 import { getPaymentProvider } from "@/lib/payments";
 import { getStripe, getBaseUrl } from "@/lib/stripe";
 import { getRazorpay, getPlanId } from "@/lib/razorpay";
-import { getUserSubscription } from "@/lib/db-queries";
+import { getUserSubscription, upsertUserSubscription } from "@/lib/db-queries";
 import {
   PLAN_PRICES,
   PLAN_LIMITS,
@@ -60,8 +60,11 @@ export async function createProCheckout(
   const eligibleForTrial = !existing;
 
   if (isSubscriptionActive(existing) && existing!.plan === plan) {
-    const manage = await manageSubscription(userId);
-    if (manage.url) return { url: manage.url, alreadySubscribed: true };
+    // Stripe opens its portal here. For Razorpay, "manage" means cancel.
+    if (existing!.provider === "stripe") {
+      const manage = await manageSubscription(userId);
+      if (manage.url) return { url: manage.url, alreadySubscribed: true };
+    }
     throw new Error("You already have an active subscription on this plan.");
   }
 
@@ -173,19 +176,28 @@ export async function manageSubscription(userId: string): Promise<ManageResult> 
       };
     }
 
-    // cancel_at_cycle_end keeps access until the paid period runs out
-    await getRazorpay().subscriptions.cancel(
-      subscription.provider_subscription_id,
-      true
-    );
+    const { subscriptions } = getRazorpay();
+    const subscriptionId = subscription.provider_subscription_id;
+
+    // Razorpay can only cancel at the end of a billing cycle once the first
+    // one has started. A trial is canceled at once; access still runs to the
+    // end of the trial (see toSubscriptionRecord).
+    const { status } = await subscriptions.fetch(subscriptionId);
+    const inTrial = status === "authenticated";
+    await subscriptions.cancel(subscriptionId, !inTrial);
+
+    // Razorpay's webhook for this can be weeks away, so record it now
+    await upsertUserSubscription({ ...subscription, cancel_at_period_end: true });
 
     logger.info(`[Razorpay] Cancellation scheduled for user ${userId}`, {
-      subscriptionId: subscription.provider_subscription_id,
+      subscriptionId,
+      inTrial,
     });
 
     return {
-      message:
-        "Renewal canceled. You keep access until the end of the current billing period.",
+      message: inTrial
+        ? "Trial canceled. You won't be charged, and you keep access until the trial ends."
+        : "Renewal canceled. You keep access until the end of the current billing period.",
     };
   }
 

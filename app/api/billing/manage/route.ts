@@ -19,9 +19,14 @@ export async function POST() {
     const result = await manageSubscription(userId);
     return Response.json(result);
   } catch (error: any) {
-    logger.error("[Billing] Error managing subscription:", error);
+    // Razorpay rejects with { statusCode, error: { description } }, not an Error
+    const reason = error.message || error.error?.description;
+    logger.error("[Billing] Error managing subscription:", {
+      reason,
+      statusCode: error.statusCode,
+    });
     return Response.json(
-      { error: error.message || "Failed to manage subscription" },
+      { error: reason || "Failed to manage subscription" },
       { status: 500 }
     );
   }

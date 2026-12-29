@@ -216,6 +216,11 @@ const PricingTiers = ({ currentPlan, currency, trialEligible }: PricingTiersProp
               <UpgradeButton
                 plan="elite"
                 interval={interval}
+                confirmMessage={
+                  currentPlan === "pro"
+                    ? "Switch to Elite? You pay for Elite today. Your Pro plan ends once that payment goes through, and unused Pro time isn't refunded."
+                    : undefined
+                }
                 className="!h-10 w-full text-sm !bg-transparent !text-strong border border-hairline-strong hover:!bg-hover"
               >
                 Upgrade to Elite
