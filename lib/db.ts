@@ -26,23 +26,10 @@ export function getPool(): mysql.Pool {
       throw new Error('DATABASE_URL environment variable is not set');
     }
 
-    // Parse connection string
-    // Format: mysql://user:password@host:port/database
-    const match = connectionString.match(/mysql:\/\/([^:]+):([^@]+)@([^:]+):(\d+)\/(.+)/);
-
-    if (!match) {
-      console.error('[DB] Invalid DATABASE_URL format');
-      throw new Error('Invalid DATABASE_URL format. Expected: mysql://user:password@host:port/database');
-    }
-
-    const [, user, password, host, port, database] = match;
-
+    // mysql2 parses the URL itself, including TLS options passed as
+    // ?ssl={"rejectUnauthorized":true} (URL-encoded). TiDB Cloud requires TLS.
     globalForDb.mysqlPool = mysql.createPool({
-      host,
-      port: parseInt(port, 10),
-      user,
-      password,
-      database,
+      uri: connectionString,
       waitForConnections: true,
       connectionLimit: 5, // Reduced from 10 to be more conservative
       maxIdle: 3,

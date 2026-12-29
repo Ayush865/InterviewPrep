@@ -1,8 +1,8 @@
 /**
  * scripts/setup-db.js
  *
- * Database setup script for the Vapi cloning system.
- * Initializes the MySQL database with required tables.
+ * Database setup script for a new, empty database.
+ * Creates every table the app needs from db/init.sql.
  */
 
 const fs = require('fs');
@@ -10,7 +10,7 @@ const path = require('path');
 const mysql = require('mysql2/promise');
 
 async function setupDatabase() {
-  console.log('🔧 Setting up Vapi Clone System database...\n');
+  console.log('🔧 Setting up database...\n');
 
   // Load environment variables
   require('dotenv').config({ path: '.env.local' });
@@ -23,37 +23,19 @@ async function setupDatabase() {
     process.exit(1);
   }
 
-  // Parse connection string
-  const match = databaseUrl.match(/mysql:\/\/([^:]+):([^@]+)@([^:]+):(\d+)\/(.+)/);
-
-  if (!match) {
-    console.error('❌ ERROR: Invalid DATABASE_URL format');
-    console.error('   Expected: mysql://user:password@host:port/database');
-    process.exit(1);
-  }
-
-  const [, user, password, host, port, database] = match;
-
-  console.log(`📍 Connecting to: ${host}:${port}/${database}`);
-  console.log(`👤 User: ${user}\n`);
+  const { hostname, port, pathname } = new URL(databaseUrl);
+  console.log(`📍 Connecting to: ${hostname}:${port}${pathname}\n`);
 
   let connection;
 
   try {
     // Create connection
-    connection = await mysql.createConnection({
-      host,
-      port: parseInt(port, 10),
-      user,
-      password,
-      database,
-      multipleStatements: true
-    });
+    connection = await mysql.createConnection({ uri: databaseUrl, multipleStatements: true });
 
     console.log('✅ Connected to MySQL database\n');
 
     // Read schema file
-    const schemaPath = path.join(__dirname, '..', 'db', 'schema.sql');
+    const schemaPath = path.join(__dirname, '..', 'db', 'init.sql');
     const schema = fs.readFileSync(schemaPath, 'utf-8');
 
     console.log('📝 Executing schema...');
