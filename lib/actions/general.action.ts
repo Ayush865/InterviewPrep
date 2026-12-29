@@ -17,6 +17,7 @@ import {
   getFeedbackHistoryByUser,
   type Interview as InterviewRow,
 } from "@/lib/db-queries";
+import { generateText } from "@/lib/llm";
 import { logger } from "@/lib/logger";
 
 /** Map a snake_case DB interview row to the camelCase app shape */
@@ -83,17 +84,9 @@ export async function createFeedback(params: CreateFeedbackParams) {
       )
       .join("");
 
-    // Generate feedback using NVIDIA NIM (meta/llama-3.1-8b-instruct)
-    const nvidiaStartedAt = Date.now();
-    const nvidiaResponse = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${process.env.NVIDIA_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "meta/llama-3.1-8b-instruct",
-        messages: [
+    const startedAt = Date.now();
+    const content = await generateText(
+      [
           {
             role: "system",
             content: "You are a professional interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories. Return ONLY valid JSON — no markdown, no extra text.",
@@ -123,31 +116,12 @@ Score the candidate from 0 to 100 in each area and return ONLY this JSON structu
 }`,
           },
         ],
-        temperature: 0.3,
-        max_tokens: 1024,
-      }),
-    });
-
-    if (!nvidiaResponse.ok) {
-      const errorBody = await nvidiaResponse.text();
-      logger.error(`[Feedback] NVIDIA API error for interview ${interviewId}`, {
-        status: nvidiaResponse.status,
-        body: errorBody.slice(0, 500),
-      });
-      throw new Error(`NVIDIA API error: ${errorBody}`);
-    }
-
-    const nvidiaData = await nvidiaResponse.json();
-    const rawContent = nvidiaData.choices[0].message.content;
-    const cleaned = rawContent
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```\s*$/i, "")
-      .trim();
-    const object = feedbackSchema.parse(JSON.parse(cleaned));
+      { temperature: 0.3, maxTokens: 2048 }
+    );
+    const object = feedbackSchema.parse(JSON.parse(content));
 
     logger.info(`[Feedback] Model scored interview ${interviewId}`, {
-      latencyMs: Date.now() - nvidiaStartedAt,
+      latencyMs: Date.now() - startedAt,
       totalScore: object.totalScore,
       categoryScores: object.categoryScores.map((c) => ({
         name: c.name,

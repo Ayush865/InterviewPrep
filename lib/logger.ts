@@ -95,8 +95,9 @@ class Logger {
   }
 
   private log(level: LogLevel, message: string, data?: any): void {
-    // Skip all logging in serverless environments
-    if (this.isServerless) {
+    // On serverless, keep only problems: info/debug messages can contain
+    // request bodies with personal data.
+    if (this.isServerless && level !== 'warn' && level !== 'error') {
       return;
     }
 

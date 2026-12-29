@@ -12,6 +12,7 @@ import {
   createResumeReview,
 } from "@/lib/db-queries";
 import { canUseResumeReview } from "@/lib/actions/premium.action";
+import { generateText } from "@/lib/llm";
 import { logger } from "@/lib/logger";
 
 const reviewSchema = z.object({
@@ -70,17 +71,10 @@ export async function POST(request: Request) {
     });
 
     const startedAt = Date.now();
-    const nimResponse = await fetch(
-      "https://integrate.api.nvidia.com/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${process.env.NVIDIA_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "meta/llama-3.1-8b-instruct",
-          messages: [
+    let content: string;
+    try {
+      content = await generateText(
+        [
             {
               role: "system",
               content:
@@ -106,29 +100,14 @@ Return ONLY this JSON structure:
 Include 3-5 strengths, 3-5 issues, and 3 bulletRewrites.`,
             },
           ],
-          temperature: 0.3,
-          max_tokens: 1200,
-        }),
-      }
-    );
-
-    if (!nimResponse.ok) {
-      const errorBody = await nimResponse.text();
-      logger.error(`[ResumeReview] NVIDIA API error for user ${userId}`, {
-        status: nimResponse.status,
-        body: errorBody.slice(0, 500),
-      });
+        { temperature: 0.3, maxTokens: 2048 }
+      );
+    } catch (error) {
+      logger.error(`[ResumeReview] Model error for user ${userId}`, error);
       throw new Error("The review service is unavailable. Please try again.");
     }
 
-    const nimData = await nimResponse.json();
-    const rawContent = nimData.choices[0].message.content;
-    const cleaned = rawContent
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```\s*$/i, "")
-      .trim();
-    const parsed = reviewSchema.parse(JSON.parse(cleaned));
+    const parsed = reviewSchema.parse(JSON.parse(content));
 
     const review = await createResumeReview({
       user_id: userId,

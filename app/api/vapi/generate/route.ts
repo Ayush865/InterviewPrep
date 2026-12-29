@@ -1,11 +1,14 @@
 import { getLogoForCompany } from "@/lib/utils";
-import { getUserById, createInterview, createUser } from "@/lib/db-queries";
-import { getResumeVector } from "@/lib/vector-store";
+import {
+  getUserById,
+  createInterview,
+  createUser,
+  getUserResumeByUserId,
+} from "@/lib/db-queries";
+import { generateText } from "@/lib/llm";
 import { logger } from "@/lib/logger";
 import { getUserEntitlements } from "@/lib/actions/premium.action";
 import { isVapiByokEnabled } from "@/lib/feature-flags";
-
-const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
 
 // Add CORS headers for Vapi to access this endpoint
 const corsHeaders = {
@@ -152,11 +155,11 @@ export async function POST(request: Request) {
     // Normalize use_resume — Vapi function calls may send it as a string
     const usedResume = use_resume === true || use_resume === "true";
 
-    // Optionally fetch resume context from Upstash Vector
+    // Optionally fetch the saved resume for context
     let resumeContext = "";
     if (usedResume && userid) {
       try {
-        const resumeData = await getResumeVector(userid);
+        const resumeData = await getUserResumeByUserId(userid);
         if (resumeData) {
           resumeContext = `
 The candidate has provided their resume. Use the following background to tailor every question to this specific candidate — probe their actual experience, address skill gaps, and reference technologies they have used:
@@ -167,11 +170,11 @@ The candidate has provided their resume. Use the following background to tailor 
 - Full Resume:
 ${resumeData.raw_text.substring(0, 6000)}
 `;
-          logger.info("[Interview] Resume context loaded from Upstash for user:", userid);
+          logger.info("[Interview] Resume context loaded for user:", userid);
         }
       } catch (err) {
         // Non-fatal — continue without resume context
-        logger.warn("[Interview] Could not load resume vector, proceeding without it:", err);
+        logger.warn("[Interview] Could not load resume, proceeding without it:", err);
       }
     }
 
@@ -215,27 +218,10 @@ ${String(job_description).substring(0, 5000)}
         Thank you! <3
     `;
 
-    // Generate interview questions via NVIDIA NIM
-    const nimResponse = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.NVIDIA_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "meta/llama-3.1-8b-instruct",
-        messages: [{ role: "user", content: questionPrompt }],
-        temperature: 0,
-        max_tokens: 1024,
-      }),
-    });
-
-    if (!nimResponse.ok) {
-      throw new Error(`NVIDIA API error: ${await nimResponse.text()}`);
-    }
-
-    const nimData = await nimResponse.json();
-    const questions: string = nimData.choices[0].message.content;
+    const questions = await generateText(
+      [{ role: "user", content: questionPrompt }],
+      { temperature: 0, maxTokens: 2048 }
+    );
 
     logger.info("[Interview] Generated questions successfully");
 
